@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0a0a12" />
+    <meta name="description" content="Web-based music spectrum visualizer with Chromecast support" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="apple-touch-icon" href="icons/icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+    <title>WebSpectrum</title>
+    <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="toolbar" aria-label="Controls">
+        <div class="toolbar__brand">
+          <h1>WebSpectrum</h1>
+          <p id="status-text" class="status-text" aria-live="polite">Choose an audio source to begin</p>
+          <p id="source-title" class="source-title" hidden></p>
+        </div>
+        <div class="toolbar__actions">
+          <label class="control">
+            <span>Source</span>
+            <select id="source-select" aria-label="Audio source">
+              <option value="mic">Microphone</option>
+              <option value="tab">Browser tab audio</option>
+              <option value="system">Computer audio</option>
+            </select>
+          </label>
+          <label class="control">
+            <span>Sensitivity <output id="sensitivity-value" for="sensitivity">75</output></span>
+            <input
+              id="sensitivity"
+              type="range"
+              min="0"
+              max="100"
+              value="75"
+              aria-label="Sensitivity"
+              title="Higher values make bars taller and help reach the red peak zone"
+            />
+          </label>
+          <label class="control">
+            <span>Smoothing</span>
+            <input id="smoothing" type="range" min="0" max="100" value="30" aria-label="Bar smoothing" />
+          </label>
+          <label class="control control--theme">
+            <span>Theme</span>
+            <div class="theme-picker">
+              <select id="theme-select" aria-label="Theme"></select>
+              <button id="theme-edit-btn" type="button" class="btn">Edit</button>
+            </div>
+          </label>
+          <button id="start-btn" type="button" class="btn btn--primary">Start</button>
+          <button id="stop-btn" type="button" class="btn" disabled>Stop</button>
+          <button id="fullscreen-btn" type="button" class="btn" aria-label="Toggle fullscreen">Fullscreen</button>
+          <google-cast-launcher id="cast-btn" class="cast-btn" hidden></google-cast-launcher>
+          <button id="install-btn" type="button" class="btn" hidden>Install</button>
+        </div>
+      </header>
+
+      <main class="stage" id="stage">
+        <canvas id="visualizer" aria-hidden="true"></canvas>
+        <div id="idle-overlay" class="idle-overlay">
+          <p class="idle-overlay__title">No audio source connected</p>
+          <p class="idle-overlay__hint">Select a source and click Start to visualize music.</p>
+        </div>
+      </main>
+
+      <aside id="capability-banner" class="banner" hidden></aside>
+
+      <dialog id="theme-editor" class="dialog dialog--wide">
+        <form method="dialog" class="theme-editor">
+          <h2>Theme editor</h2>
+
+          <canvas id="theme-preview" class="theme-preview" width="320" height="120" aria-label="Theme preview"></canvas>
+
+          <label class="theme-editor__field">
+            <span>Theme name</span>
+            <input id="theme-name" type="text" maxlength="64" required />
+          </label>
+
+          <label class="theme-editor__field">
+            <span>Bar style</span>
+            <select id="theme-bar-style">
+              <option value="gradient">Solid gradient</option>
+              <option value="lines">Lines with scanlines</option>
+              <option value="solid">Solid color</option>
+            </select>
+          </label>
+
+          <label class="theme-editor__field">
+            <span>Color mode</span>
+            <select id="theme-color-mode">
+              <option value="solid">Solid</option>
+              <option value="gradient">Gradient</option>
+              <option value="frequencyBands">3-color bars (per bar)</option>
+            </select>
+          </label>
+
+          <label class="theme-editor__field">
+            <span>Background</span>
+            <input id="theme-background" type="color" />
+          </label>
+
+          <div id="theme-solid-fields" class="theme-editor__group">
+            <label class="theme-editor__field">
+              <span>Bar color</span>
+              <input id="theme-solid-color" type="color" />
+            </label>
+          </div>
+
+          <div id="theme-gradient-fields" class="theme-editor__group" hidden>
+            <label class="theme-editor__field">
+              <span>Gradient top</span>
+              <input id="theme-gradient-top" type="color" />
+            </label>
+            <label class="theme-editor__field">
+              <span>Gradient bottom</span>
+              <input id="theme-gradient-bottom" type="color" />
+            </label>
+          </div>
+
+          <div id="theme-band-fields" class="theme-editor__group" hidden>
+            <label class="theme-editor__field">
+              <span>Low level</span>
+              <input id="theme-band-low" type="color" />
+            </label>
+            <label class="theme-editor__field">
+              <span>Mid level</span>
+              <input id="theme-band-mid" type="color" />
+            </label>
+            <label class="theme-editor__field">
+              <span>High level</span>
+              <input id="theme-band-high" type="color" />
+            </label>
+            <label class="theme-editor__field">
+              <span>Color blending</span>
+              <select id="theme-band-blend">
+                <option value="smooth">Smooth gradient</option>
+                <option value="stepped">Hard steps</option>
+              </select>
+            </label>
+          </div>
+
+          <fieldset class="theme-editor__fieldset">
+            <legend>Peak hold marker</legend>
+            <label class="theme-editor__checkbox">
+              <input id="theme-peak-hold-enabled" type="checkbox" />
+              <span>Enabled</span>
+            </label>
+            <label class="theme-editor__field">
+              <span>Marker color</span>
+              <input id="theme-peak-hold-color" type="color" />
+            </label>
+            <label id="theme-peak-hold-falloff-field" class="theme-editor__field">
+              <span>Peak falloff <output id="theme-peak-hold-falloff-value" for="theme-peak-hold-falloff">60</output></span>
+              <input
+                id="theme-peak-hold-falloff"
+                type="range"
+                min="0"
+                max="100"
+                value="60"
+                aria-label="Peak hold falloff"
+                title="Lower = marker drops quickly, higher = marker stays at the peak longer"
+              />
+            </label>
+          </fieldset>
+
+          <div class="theme-editor__actions">
+            <button id="theme-save-btn" type="button" class="btn btn--primary">Save</button>
+            <button id="theme-cancel-btn" type="button" class="btn">Cancel</button>
+            <button id="theme-delete-btn" type="button" class="btn">Delete</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="onboarding" class="dialog">
+        <form method="dialog">
+          <h2>Welcome to WebSpectrum</h2>
+          <p>This app visualizes live audio in your browser. It never records or uploads audio.</p>
+          <ul>
+            <li><strong>Microphone</strong> works everywhere — point your mic at speakers.</li>
+            <li><strong>Browser tab audio</strong> — share a tab playing music and enable tab audio in the picker.</li>
+            <li><strong>Computer audio</strong> — share your entire screen with system audio (Chrome/Edge).</li>
+            <li><strong>Cast</strong> — keep this device active; the TV shows the visualizer driven by your audio.</li>
+          </ul>
+          <button value="close" class="btn btn--primary">Got it</button>
+        </form>
+      </dialog>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
